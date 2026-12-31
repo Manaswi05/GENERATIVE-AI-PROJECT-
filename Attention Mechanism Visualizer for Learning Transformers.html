@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Attention Mechanism Visualizer for Learning Transformers</title>
+<meta name="claude:search" content="An interactive Transformer attention visualizer for learners. Type a sentence, tap words to see attention light up, walk through tokens, Q K V, scores, softmax and output, compare three heads on heatmaps, and take a short quiz.">
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f6f4ff;--card:#fff;--ink:#1d1742;--mute:#565078;--line:#ddd8f5;--hi:#5b3fe0;--rgb:91,63,224;--on:#fff;--sun:#ffc83d;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#120e2b;--card:#1d1842;--ink:#f0edff;--mute:#b4addb;--line:#342d66;--hi:#a996ff;--rgb:169,150,255;--on:#120e2b}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#120e2b;--card:#1d1842;--ink:#f0edff;--mute:#b4addb;--line:#342d66;--hi:#a996ff;--rgb:169,150,255;--on:#120e2b}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Lexend,system-ui,sans-serif}
+main{max-width:940px;margin:auto;padding:24px 18px 64px}
+h1{font-size:clamp(2rem,6.5vw,3.6rem);line-height:1.08;margin:28px 0 12px;max-width:17ch}h2{margin:56px 0 6px;font-size:1.6rem}h3{margin:0 0 6px;font-size:1rem}
+p{max-width:65ch}.mute{color:var(--mute);font-size:.88rem}nav a{color:var(--hi);margin-right:20px;font-weight:600}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin-top:14px}
+.scroll{overflow-x:auto}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+input{width:100%}button{cursor:pointer;margin:8px 6px 0 0}button[aria-pressed=true]{background:var(--hi);color:var(--on);border-color:var(--hi)}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+#stage{min-width:100%;width:max-content;text-align:center}#arc{display:block;margin:auto}
+#words{display:flex;justify-content:center}#words button{width:92px;margin:0 3px;padding:12px 2px;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+#words button[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:#1d1742}
+table{border-collapse:separate;border-spacing:3px;font-size:.82rem;margin:auto}th,td{padding:7px 9px;text-align:center;border-radius:6px}
+.heads{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.heads .box{margin:0}
+.bar{display:grid;grid-template-columns:90px 1fr 50px;gap:10px;align-items:center;margin:6px 0}
+.bar i{display:block;height:14px;border-radius:7px;background:var(--hi);transition:width .3s}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style></head><body><main>
+<nav><a href="#demo">Visualize</a><a href="#steps">Step by step</a><a href="#compare">Heads</a><a href="#quiz">Quiz</a></nav>
+<h1>Attention Mechanism Visualizer for Learning Transformers</h1>
+<p>A Transformer reads all words at once and decides how much each one should look at the others. Tap a word and watch where its attention goes.</p>
+
+<section id="demo" class="box">
+<label for="s">Type your own sentence (up to 8 words)</label>
+<input id="s" value="The tired cat sat on the mat">
+<div id="pick"></div>
+<div class="scroll"><div id="stage"><svg id="arc" role="img" aria-label="Attention lines from the chosen word"></svg><div id="words"></div></div></div>
+<p class="mute">Thicker lines and longer bars mean more attention. This demo uses small made-up vectors, not a trained model, so it shows how attention is calculated, not what the words mean.</p>
+<div id="bars"></div>
+</section>
+
+<section id="steps"><h2>Step by step</h2><p>Follow the chosen word through the calculation.</p>
+<div id="tabs"></div><div class="box"><p id="why"></p><div class="scroll" id="data"></div></div></section>
+
+<section id="compare"><h2>Multi-head attention</h2><p>Several heads run in parallel, each with its own Q, K and V matrices. Rows show the word looking, columns the word being looked at. Their outputs are then joined.</p><div class="heads" id="maps"></div></section>
+
+<section id="quiz"><h2>Check yourself</h2><div id="qs"></div></section>
+</main>
+<script>
+const $=i=>document.getElementById(i);let sel=2,head=0,step=0;
+function rnd(s){let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return()=>{h=Math.imul(h^(h>>>15),2246822507)^(h+1831565813|0);return((h>>>0)%2000)/1000-1}}
+const vec=s=>{const r=rnd(s);return[r(),r(),r(),r()]};
+const mul=(n,x)=>[0,1,2,3].map(i=>vec(n+i).reduce((a,v,j)=>a+v*x[j],0));
+const esc=t=>t.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const f=v=>v.map(n=>n.toFixed(2)).join(', ');
+function calc(x,h){const [Q,K,V]=['q','k','v'].map(n=>x.map(e=>mul(n+h,e)));
+const S=Q.map(q=>K.map(k=>q.reduce((a,v,i)=>a+v*k[i],0)/2));
+const A=S.map(r=>{const e=r.map(Math.exp),s=e.reduce((a,b)=>a+b);return e.map(v=>v/s)});return{Q,K,V,S,A}}
+function buttons(el,names,cur,pick){el.innerHTML='';names.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',i==cur);b.onclick=()=>{pick(i);draw();el.children[i].focus()};el.append(b)})}
+const table=(cols,rows)=>'<table><tr>'+cols.map(c=>`<th>${c}`).join('')+'</tr>'+rows.join('')+'</table>';
+const shade=w=>`<td style="background:rgba(var(--rgb),${(.08+w*.55).toFixed(2)})">${w.toFixed(2)}`;
+function draw(){
+const t=$('s').value.trim().split(/\s+/).filter(Boolean).slice(0,8),n=t.length;
+['demo','steps','compare'].forEach(i=>$(i).style.opacity=n?1:.4);if(!n)return;
+sel=Math.min(sel,n-1);
+const x=t.map(w=>vec(w.toLowerCase())),all=[0,1,2].map(h=>calc(x,h)),{Q,K,V,S,A}=all[head],e=t.map(esc);
+buttons($('pick'),['Head 1','Head 2','Head 3'],head,i=>head=i);
+buttons($('words'),t,sel,i=>sel=i);
+const W=n*98,px=i=>i*98+49,a=$('arc');a.setAttribute('width',W);a.setAttribute('height',170);
+a.innerHTML=t.map((w,i)=>`<path d="M${px(sel)} 168 C${px(sel)} ${150-Math.abs(i-sel)*24},${px(i)+(i==sel?40:0)} ${150-Math.abs(i-sel)*24},${px(i)+(i==sel?18:0)} 168" fill="none" stroke="var(--hi)" stroke-linecap="round" stroke-width="${1+A[sel][i]*16}" opacity="${.25+A[sel][i]*.75}"/>`).join('');
+$('bars').innerHTML=e.map((w,i)=>`<div class="bar"><span>${w}</span><span><i style="width:${A[sel][i]*100}%"></i></span><span>${Math.round(A[sel][i]*100)}%</span></div>`).join('');
+buttons($('tabs'),['1. Tokens','2. Q, K, V','3. Scores','4. Softmax','5. Output'],step,i=>step=i);
+$('why').textContent=['The sentence is split into tokens, and each gets a vector (an embedding). Real models often split words into smaller pieces.',
+'Each embedding is multiplied by three matrices. Query: what am I looking for? Key: what can I be matched on? Value: what do I pass on?',
+'score = Query · Key / √4. Dividing by the square root of the vector size stops scores growing too large.',
+'Softmax turns the scores into positive weights that add up to 1.',
+'Each Value is multiplied by its weight and added up. The result is a new vector for the chosen word, now carrying context.'][step];
+const rows=g=>e.map((w,i)=>`<tr><th>${w}${g(i)}</tr>`);
+$('data').innerHTML=[
+()=>table(['Token','Embedding'],rows(i=>`<td>${f(x[i])}`)),
+()=>table(['Token','Query','Key','Value'],rows(i=>`<td>${f(Q[i])}<td>${f(K[i])}<td>${f(V[i])}`)),
+()=>table([`“${e[sel]}” looks at`,'Score'],rows(i=>`<td>${S[sel][i].toFixed(2)}`)),
+()=>table([`“${e[sel]}” looks at`,'Score','Weight'],rows(i=>`<td>${S[sel][i].toFixed(2)}${shade(A[sel][i])}`)),
+()=>`<p>New vector for “${e[sel]}”: [${f([0,1,2,3].map(d=>V.reduce((s,v,i)=>s+A[sel][i]*v[d],0)))}]</p>`][step]();
+$('maps').innerHTML=all.map((h,k)=>`<div class="box scroll"><h3>Head ${k+1}</h3>${table([''].concat(e),rows(i=>h.A[i].map(shade).join('')))}</div>`).join('');
+}
+[['What does a Query represent?',['What a word is looking for','The final answer','The word’s position'],0],
+['What do one word’s attention weights add up to?',['0','1','The number of words'],1],
+['Why use more than one head?',['To shorten the sentence','To skip softmax','To capture different relationships'],2]].forEach(([q,o,c])=>{
+const d=document.createElement('div');d.className='box';d.innerHTML=`<h3>${q}</h3>`;const r=document.createElement('p');r.setAttribute('aria-live','polite');
+o.forEach((v,i)=>{const b=document.createElement('button');b.textContent=v;b.onclick=()=>r.textContent=i==c?'Correct.':'Not quite. Try another answer.';d.append(b)});d.append(r);$('qs').append(d)});
+$('s').oninput=draw;draw();
+</script></body></html>
